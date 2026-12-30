@@ -1,12 +1,12 @@
 # Audio autoencoder
 
-Groups short audio clips without labels. A convolutional autoencoder learns to rebuild pieces of spectrogram through a 16-number bottleneck. Those numbers describe each clip, and k-means groups the clips.
+Give it a folder of short sounds and it sorts them into groups, without being told what they are.
 
-The project measures the result on clips the model has never seen, next to two methods that need no neural network.
+A small neural network learns to rebuild pieces of each sound after squeezing them down to 16 numbers. Sounds with similar numbers end up together (the grouping is plain k-means). I wanted to know whether the network was worth the trouble, so I test it on sounds it has never heard and compare it with two methods that don't use one.
 
-## Results
+## Does it work?
 
-Synthetic clips in three classes: steady tones, pulsing tones and sirens. Pitch, loudness, phase and noise are random in every class. Each run trains on 240 clips and scores 120 others. Labels are used only for the score.
+I generate three kinds of sound: steady tones, pulsing tones and sirens. Pitch, volume and noise change at random, so none of them gives the answer away. Each run learns from 240 clips and is scored on another 120.
 
 | Seed | Autoencoder | PCA of the same pieces | Average spectrum |
 |---|---|---|---|
@@ -17,14 +17,14 @@ Synthetic clips in three classes: steady tones, pulsing tones and sirens. Pitch,
 | 14 | **0.87** | 0.76 | 0.65 |
 | Mean | **0.83** | 0.72 | 0.67 |
 
-Accuracy after matching clusters to classes; chance is 0.33. The autoencoder is better on average and steadier, but PCA wins two runs out of five. These numbers say nothing about real recordings. The settings were chosen on other seeds.
+Guessing would score 0.33. On average the network does best, and it is steadier, but plain PCA beat it twice out of five. I picked the settings on other seeds, not on these. And they are synthetic sounds: I can't say how it would do on real recordings.
 
-Two choices matter more than the network. In preliminary runs without them the autoencoder scored about 0.4:
+Two things matter more than the network itself. Without them it stayed around 0.4 in my first tries:
 
-- **Pitch alignment.** Each spectrogram is shifted so that its strongest band sits at a fixed height. Otherwise the clips group by pitch.
-- **Mean and deviation.** A clip is described by the average of its pieces and by how much they vary. The average alone hides movement.
+- I move every spectrogram so that its strongest band sits at the same height. Otherwise the clips simply group by pitch.
+- I describe a clip by the average of its pieces and by how much they vary. The average alone can't tell a siren from a steady tone.
 
-Reproduce a row with `python -m audioae demo --seed 10`. It takes under a minute on a laptop CPU. Digits can change slightly between PyTorch versions.
+To try a row yourself, run `python -m audioae demo --seed 10`. It takes less than a minute on a laptop. The digits can move a little between PyTorch versions.
 
 ## Install
 
@@ -36,24 +36,24 @@ pip install -e ".[dev]"
 
 ## Use your own recordings
 
-Put WAV, FLAC or OGG files in one folder per class. Folder names are used only for scoring.
+Put WAV, FLAC or OGG files in one folder per class. The folder names are only used to keep score.
 
 ```sh
 python -m audioae train    --data mine/train --run runs/mine
 python -m audioae evaluate --train mine/train --test mine/test --run runs/mine
 ```
 
-Use `--keep-pitch` when pitch is what tells the classes apart. The number of groups equals the number of folders.
+If pitch is what tells your sounds apart, add `--keep-pitch`. You get as many groups as there are folders.
 
 ## How it works
 
-1. **Audio** is mixed to mono, resampled to 16 kHz and turned into a 64-band log-mel spectrogram. The mel filters are written out in [`audio.py`](src/audioae/audio.py).
-2. **Normalization** removes loudness, keeps the loudest 35 dB and aligns pitch.
-3. **Pieces** of 32 frames, about half a second, feed the network: three strided convolutions, 16 numbers, three transposed convolutions.
-4. **Training** minimizes the squared reconstruction error with Adam. Validation clips are kept apart whole, training stops when they stop improving, and the best weights are saved.
-5. **Grouping** fits k-means on the training clips and assigns the held-out ones.
+1. Each file is mixed to mono, resampled to 16 kHz and turned into a 64-band log-mel spectrogram. I wrote the mel filters by hand in [`audio.py`](src/audioae/audio.py).
+2. Volume is removed, anything more than 35 dB below the peak is dropped, and pitch is aligned.
+3. The spectrogram is cut into pieces of about half a second. The network squeezes each one through three convolutions and rebuilds it with three more.
+4. Training stops when the clips kept aside for validation no longer improve, and the best weights are saved.
+5. k-means finds the groups on the training clips, then assigns the new ones.
 
-`make test` checks each step, including aliasing in the resampler, invariance to loudness and pitch, and a small run from audio files to scores.
+`make test` checks each step, down to whether changing volume or pitch really leaves the result alone.
 
 ## License
 
