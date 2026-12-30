@@ -47,13 +47,19 @@ If pitch is what tells your sounds apart, add `--keep-pitch`. You get as many gr
 
 ## How it works
 
-1. Each file is mixed to mono, resampled to 16 kHz and turned into a 64-band log-mel spectrogram. I wrote the mel filters by hand in [`audio.py`](src/audioae/audio.py).
+1. Each file is mixed to mono, resampled to 16 kHz and turned into a 64-band log-mel spectrogram. The mel filters are in [`audio.py`](src/audioae/audio.py), without an audio library behind them.
 2. Volume is removed, anything more than 35 dB below the peak is dropped, and pitch is aligned.
 3. The spectrogram is cut into pieces of about half a second. The network squeezes each one through three convolutions and rebuilds it with three more.
 4. Training stops when the clips kept aside for validation no longer improve, and the best weights are saved.
 5. k-means finds the groups on the training clips, then assigns the new ones.
 
 `make test` checks each step, down to whether changing volume or pitch really leaves the result alone.
+
+## Where it comes from
+
+August 2024, Berlin. I was away for more than a month while taking an exam in machine learning and deep learning, and the first version was written there.
+
+In 2026 I rebuilt it with the help of AI, code included. It now makes its own sounds, so anyone can repeat the test.
 
 ## License
 
