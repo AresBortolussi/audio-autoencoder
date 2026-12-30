@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "audioae"
-version = "1.0.0"
-description = "Convolutional autoencoder for audio: learn mel-spectrogram embeddings, then cluster clips"
+version = "1.1.0"
+description = "Group audio clips without labels using a convolutional autoencoder"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Ares Bortolussi" }]

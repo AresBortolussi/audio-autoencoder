@@ -7,7 +7,7 @@ checkpoint for reproducibility).
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 
@@ -23,8 +23,12 @@ class Config:
     fmax: float = 8000.0
     # A clip's mel-spectrogram is cut into non-overlapping fragments of this
     # many frames; the model sees one fragment at a time and a clip embedding
-    # is the average of its fragment embeddings.
+    # is the mean and the standard deviation of its fragment latents.
     frag_frames: int = 32
+
+    # Shift each spectrogram so that its strongest band sits at a fixed height.
+    # Grouping then follows how a sound evolves instead of how high it is.
+    align_pitch: bool = True
 
     # ---- model ----
     latent_dim: int = 16
@@ -38,8 +42,6 @@ class Config:
     val_fraction: float = 0.2
     patience: int = 6          # early stop after this many epochs without val gain
     seed: int = 0
-
-    extra: dict = field(default_factory=dict)
 
     @property
     def n_bins(self) -> int:

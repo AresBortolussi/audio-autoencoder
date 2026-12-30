@@ -7,9 +7,11 @@ independent. No torchaudio is required.
 
 from __future__ import annotations
 
+from math import gcd
 from pathlib import Path
 
 import numpy as np
+from scipy.signal import resample_poly
 import soundfile as sf
 import torch
 
@@ -43,13 +45,22 @@ def load_wav(path: str | Path, cfg: Config) -> np.ndarray:
     """Read a WAV as mono float32 at the configured sample rate."""
     audio, sr = sf.read(str(path), dtype="float32", always_2d=True)
     audio = audio.mean(axis=1)  # downmix to mono
-    if sr != cfg.sample_rate:
-        # Linear resampling keeps the dependency list short; good enough here.
-        n = int(round(len(audio) * cfg.sample_rate / sr))
-        if n > 1:
-            audio = np.interp(np.linspace(0, len(audio) - 1, n),
-                              np.arange(len(audio)), audio).astype(np.float32)
+    if sr != cfg.sample_rate and len(audio):
+        divisor = gcd(sr, cfg.sample_rate)          # polyphase filter: no aliasing
+        audio = resample_poly(audio, cfg.sample_rate // divisor, sr // divisor).astype(np.float32)
     return audio
+
+
+DYNAMIC_RANGE = 8.0             # natural-log units kept below the loudest cell (35 dB)
+
+
+def normalize(feat: np.ndarray, cfg: Config) -> np.ndarray:
+    """Remove loudness and, when asked, pitch from a log-mel spectrogram."""
+    feat = np.maximum(feat, feat.max() - DYNAMIC_RANGE) - feat.max()
+    if cfg.align_pitch:
+        strongest = int(np.argmax(np.exp(feat).mean(axis=1)))
+        feat = np.roll(feat, cfg.n_mels // 4 - strongest, axis=0)
+    return feat
 
 
 def log_mel(audio: np.ndarray, cfg: Config, fb: np.ndarray | None = None) -> np.ndarray:
@@ -68,18 +79,16 @@ def log_mel(audio: np.ndarray, cfg: Config, fb: np.ndarray | None = None) -> np.
 def to_fragments(feat: np.ndarray, cfg: Config) -> np.ndarray:
     """Cut [n_mels, frames] into [n_frag, 1, n_mels, frag_frames].
 
-    The last fragment is zero-padded; a clip shorter than one fragment still
-    yields exactly one (padded) fragment.
+    Frames after the last whole fragment are dropped. A clip shorter than one
+    fragment is padded with its quietest value.
     """
-    w = cfg.frag_frames
-    frames = feat.shape[1]
-    n = max(1, (frames + w - 1) // w)
-    out = np.zeros((n, 1, cfg.n_mels, w), dtype=np.float32)
-    for i in range(n):
-        chunk = feat[:, i * w:(i + 1) * w]
-        out[i, 0, :, :chunk.shape[1]] = chunk
-    return out
+    width = cfg.frag_frames
+    missing = width - feat.shape[1]
+    if missing > 0:
+        feat = np.pad(feat, ((0, 0), (0, missing)), constant_values=feat.min())
+    count = feat.shape[1] // width
+    return feat[:, :count * width].reshape(cfg.n_mels, count, width).transpose(1, 0, 2)[:, None].copy()
 
 
 def clip_fragments(path: str | Path, cfg: Config, fb: np.ndarray | None = None) -> np.ndarray:
-    return to_fragments(log_mel(load_wav(path, cfg), cfg, fb), cfg)
+    return to_fragments(normalize(log_mel(load_wav(path, cfg), cfg, fb), cfg), cfg)
