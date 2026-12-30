@@ -7,7 +7,7 @@ name = "audioae"
 version = "1.1.0"
 description = "Group audio clips without labels using a convolutional autoencoder"
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "All rights reserved. Ask before use: ares.bortolussi@gmail.com" }
 authors = [{ name = "Ares Bortolussi" }]
 requires-python = ">=3.10"
 dependencies = [

@@ -61,6 +61,6 @@ August 2024, Berlin. I was away for more than a month while taking an exam in ma
 
 In 2026 I rebuilt it with the help of AI, code included. It now makes its own sounds, so anyone can repeat the test.
 
-## License
+## Licence
 
-MIT, see [LICENSE](LICENSE).
+The code is here to be read. To use it, copy it or build on it, [ask me first](LICENSE).
