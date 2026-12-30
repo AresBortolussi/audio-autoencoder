@@ -1,0 +1,85 @@
+"""Audio front-end: load a WAV and turn it into log-mel fragments.
+
+The only heavy dependency is PyTorch (for the STFT); the mel filterbank is
+built with NumPy so the exact feature definition is visible and framework
+independent. No torchaudio is required.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import torch
+
+from .config import Config
+
+
+def _hz_to_mel(hz: np.ndarray) -> np.ndarray:
+    return 2595.0 * np.log10(1.0 + hz / 700.0)
+
+
+def _mel_to_hz(mel: np.ndarray) -> np.ndarray:
+    return 700.0 * (10.0 ** (mel / 2595.0) - 1.0)
+
+
+def mel_filterbank(cfg: Config) -> np.ndarray:
+    """Triangular mel filters, shape [n_mels, n_bins] (HTK mel scale)."""
+    bins = np.linspace(0, cfg.sample_rate / 2, cfg.n_bins)
+    mel_points = np.linspace(_hz_to_mel(np.array(cfg.fmin)),
+                             _hz_to_mel(np.array(cfg.fmax)), cfg.n_mels + 2)
+    hz_points = _mel_to_hz(mel_points)
+    fb = np.zeros((cfg.n_mels, cfg.n_bins), dtype=np.float32)
+    for m in range(cfg.n_mels):
+        left, center, right = hz_points[m], hz_points[m + 1], hz_points[m + 2]
+        rising = (bins - left) / max(center - left, 1e-9)
+        falling = (right - bins) / max(right - center, 1e-9)
+        fb[m] = np.clip(np.minimum(rising, falling), 0.0, None)
+    return fb
+
+
+def load_wav(path: str | Path, cfg: Config) -> np.ndarray:
+    """Read a WAV as mono float32 at the configured sample rate."""
+    audio, sr = sf.read(str(path), dtype="float32", always_2d=True)
+    audio = audio.mean(axis=1)  # downmix to mono
+    if sr != cfg.sample_rate:
+        # Linear resampling keeps the dependency list short; good enough here.
+        n = int(round(len(audio) * cfg.sample_rate / sr))
+        if n > 1:
+            audio = np.interp(np.linspace(0, len(audio) - 1, n),
+                              np.arange(len(audio)), audio).astype(np.float32)
+    return audio
+
+
+def log_mel(audio: np.ndarray, cfg: Config, fb: np.ndarray | None = None) -> np.ndarray:
+    """Log-mel spectrogram, shape [n_mels, frames]."""
+    if fb is None:
+        fb = mel_filterbank(cfg)
+    wav = torch.from_numpy(np.ascontiguousarray(audio)).float()
+    window = torch.hann_window(cfg.n_fft)
+    spec = torch.stft(wav, n_fft=cfg.n_fft, hop_length=cfg.hop_length,
+                      window=window, return_complex=True, center=True)
+    power = spec.abs().pow(2.0).numpy()                 # [n_bins, frames]
+    mel = fb @ power                                    # [n_mels, frames]
+    return np.log(mel + 1e-6).astype(np.float32)
+
+
+def to_fragments(feat: np.ndarray, cfg: Config) -> np.ndarray:
+    """Cut [n_mels, frames] into [n_frag, 1, n_mels, frag_frames].
+
+    The last fragment is zero-padded; a clip shorter than one fragment still
+    yields exactly one (padded) fragment.
+    """
+    w = cfg.frag_frames
+    frames = feat.shape[1]
+    n = max(1, (frames + w - 1) // w)
+    out = np.zeros((n, 1, cfg.n_mels, w), dtype=np.float32)
+    for i in range(n):
+        chunk = feat[:, i * w:(i + 1) * w]
+        out[i, 0, :, :chunk.shape[1]] = chunk
+    return out
+
+
+def clip_fragments(path: str | Path, cfg: Config, fb: np.ndarray | None = None) -> np.ndarray:
+    return to_fragments(log_mel(load_wav(path, cfg), cfg, fb), cfg)

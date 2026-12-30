@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+# training artifacts and local datasets
+runs/
+data/
+*.pt
+*.npz
+*.wav
+*.flac
